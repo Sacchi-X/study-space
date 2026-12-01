@@ -9,7 +9,7 @@ This is the web version of design **Concept C** from our Figma prototype.
 - Search rooms, or tap a quick filter such as Quiet or Whiteboard
 - Filter by building, group size, noise level and amenities
 - Save rooms with the heart
-- Pick a day and an open hour, then book with a Star ID (format: `ab1234cd`)
+- Pick a day, an open start time and a length of 1 to 3 hours, then book with a Star ID (format: `ab1234cd`)
 - See or cancel your bookings under Profile
 
 ## Notes

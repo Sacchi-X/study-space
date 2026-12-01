@@ -198,6 +198,7 @@ button.chip:hover{border-color:var(--muted)}
 .seg{display:flex;gap:4px;padding:4px;background:var(--surface);border:1.5px solid var(--line);border-radius:14px}
 .seg button{flex:1;padding:10px 0;border:0;border-radius:10px;background:none;font-weight:600;font-size:14px}
 .seg button[aria-pressed="true"]{background:var(--violet);color:var(--on-accent)}
+.seg button[disabled]{opacity:.4;cursor:not-allowed}
 .opts3{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
 .opt{display:flex;flex-direction:column;align-items:center;gap:6px;padding:12px 6px;border-radius:14px;background:var(--surface);border:1.5px solid var(--line);font:600 13px var(--font-body)}
 .opt[aria-pressed="true"]{background:var(--violet-soft);border-color:var(--violet);color:var(--violet)}
@@ -388,7 +389,10 @@ const fromKey = k => { const [y,m,d] = k.split("-").map(Number); return new Date
 const TODAY = key(today);
 const h12 = h => ((h + 11) % 12) + 1;
 const ap = h => h < 12 ? "AM" : "PM";
-const range = h => ap(h) === ap(h+1) ? `${h12(h)}:00 – ${h12(h+1)}:00 ${ap(h)}` : `${h12(h)}:00 ${ap(h)} – ${h12(h+1)}:00 ${ap(h+1)}`;
+const range = (h, n=1) => { const e = h + n; return ap(h) === ap(e) ? `${h12(h)}:00 – ${h12(e)}:00 ${ap(h)}` : `${h12(h)}:00 ${ap(h)} – ${h12(e)}:00 ${ap(e)}`; };
+const MAX_DUR = 3, LAST_END = HOURS[HOURS.length - 1] + 1;
+const hrs = n => n === 1 ? "1 hour" : `${n} hours`;
+const bHours = b => b.hours || 1;
 const shortDate = k => { const d = fromKey(k); return `${DOW[d.getDay()]}, ${MON[d.getMonth()]} ${d.getDate()}`; };
 const longDate = k => { const d = fromKey(k); return `${DOW_LONG[d.getDay()]}, ${MON_LONG[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`; };
 const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -406,19 +410,21 @@ const S = {
   f:{building:null,size:null,noise:null,amen:[]},
   saved:new Set(store.get("ss-c-saved", SEED_SAVED)),
   bookings:store.get("ss-c-bookings", []).filter(b => b.date >= TODAY),
-  day:0, slot:null, star:"", starErr:"", last:null, cancelAsk:null
+  day:0, slot:null, dur:1, star:"", starErr:"", last:null, cancelAsk:null
 };
 const persist = () => { store.set("ss-c-saved", [...S.saved]); store.set("ss-c-bookings", S.bookings); };
 
 // ---- schedule model (deterministic sample data) ----
 function hs(str){ let h = 2166136261; for (const c of str){ h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return ((h >>> 0) % 1000) / 1000; }
 function slotState(r, k, h){
-  if (S.bookings.some(b => b.roomId === r.id && b.date === k && b.hour === h)) return "yours";
+  if (S.bookings.some(b => b.roomId === r.id && b.date === k && h >= b.hour && h < b.hour + bHours(b))) return "yours";
   if (k === TODAY && h < NOW_H) return "past";
   if (r.id === "nm01" && k === TODAY && (h === NOW_H || h === NOW_H + 1)) return "open";
   const v = hs(r.id + k + h);
   return v < .58 ? "open" : v < .82 ? "booked" : "walk";
 }
+// how many back-to-back open hours (up to MAX_DUR) start at hour h
+function maxDur(r, k, h){ let n = 0; while (n < MAX_DUR && h + n < LAST_END && slotState(r, k, h + n) === "open") n++; return n; }
 function nowState(r){ const s = slotState(r, TODAY, NOW_H); return s === "past" ? "booked" : s; }
 const PILL = {open:["open","Open now"],booked:["booked","Booked"],walk:["walk","Walk-in"],yours:["yours","Yours"]};
 const pill = st => { const [c,l] = PILL[st]; return `<span class="pill pill-${c}"><i></i>${l}</span>`; };
@@ -563,10 +569,15 @@ avail(){
     <div class="dayhead"><h3 class="h3">${S.day === 0 ? "Today" : DOW_LONG[d.getDay()]}, ${MON[d.getMonth()]} ${d.getDate()}</h3>
       <div class="legend" aria-hidden="true"><span><i style="background:var(--mint-ink)"></i>Open</span><span><i style="background:var(--coral)"></i>Booked</span><span><i style="background:var(--lemon-ink)"></i>Walk-in</span></div></div>
     <div class="slots" role="group" aria-label="Pick a start time">${HOURS.map(h => {
-      const st = slotState(r, k, h), sel = S.slot === h && st === "open";
+      const st = slotState(r, k, h), sel = S.slot != null && h >= S.slot && h < S.slot + S.dur && st === "open";
       return `<button class="slot ${st}" data-a="slot" data-h="${h}" ${st !== "open" ? "disabled" : ""} aria-pressed="${sel}">
-        <span><b>${h12(h)}:00 ${ap(h)}</b><small>${sel ? "Selected" : lbl[st]}</small></span>${sel ? ic("check") : ""}</button>`; }).join("")}</div>
-    ${S.slot != null ? `<div class="summary">${ic("clock")}${range(S.slot)} · 1 hour</div>` : `<p class="muted small">Tap an open time to reserve one hour. Walk-in rooms can't be booked ahead.</p>`}
+        <span><b>${h12(h)}:00 ${ap(h)}</b><small>${sel ? (h === S.slot ? "Start" : "Selected") : lbl[st]}</small></span>${sel ? ic("check") : ""}</button>`; }).join("")}</div>
+    ${S.slot != null ? (() => { const m = maxDur(r, k, S.slot); return `
+    <div class="group"><span class="label" id="durlbl">How long?</span>
+      <div class="seg" role="group" aria-labelledby="durlbl">${[1,2,3].map(n =>
+        `<button data-a="dur" data-n="${n}" aria-pressed="${S.dur === n}" ${n > m ? "disabled" : ""}>${hrs(n)}</button>`).join("")}</div>
+      ${m < MAX_DUR ? `<p class="muted small">${m === 1 ? "Only 1 hour is open" : `Up to ${hrs(m)} open`} from ${h12(S.slot)}:00 ${ap(S.slot)}.</p>` : ""}</div>
+    <div class="summary">${ic("clock")}${range(S.slot, S.dur)} · ${hrs(S.dur)}</div>`; })() : `<p class="muted small">Tap an open start time, then choose 1 to 3 hours. Walk-in rooms can't be booked ahead.</p>`}
   </div>
   <div class="actions"><button class="btn btn-primary" data-a="go" data-to="booking" ${S.slot == null ? "disabled" : ""}>Continue ${ic("arrow")}</button></div>`;
 },
@@ -578,7 +589,7 @@ booking(){
       <div class="ticket-head"><div><b>Room ${r.num}</b><span>${esc(r.name)} · ${esc(r.where)}</span></div>${sparkle(22)}</div>
       <div class="ticket-rows">
         <div class="trow"><span class="ic">${ic("cal")}</span><div><small>Date</small><b>${longDate(k)}</b></div></div>
-        <div class="trow"><span class="ic">${ic("clock")}</span><div><small>Time</small><b>${range(S.slot)} (1 hour)</b></div></div>
+        <div class="trow"><span class="ic">${ic("clock")}</span><div><small>Time</small><b>${range(S.slot, S.dur)} (${hrs(S.dur)})</b></div></div>
         <div class="trow"><span class="ic">${ic("users")}</span><div><small>Group</small><b>${r.size === "Solo" ? "Just you" : `${r.size} people`}</b></div></div>
       </div>
     </div>
@@ -599,11 +610,11 @@ confirm(){
       <div class="checkdisc">${ic("check")}</div>
     </div>
     <h1 class="display center">You're booked!</h1>
-    <p class="muted center">Room ${r.num} is yours ${b.date === TODAY ? "today" : `on ${shortDate(b.date)}`} from ${range(b.hour).replace(" – ", " to ")}.</p>
+    <p class="muted center">Room ${r.num} is yours ${b.date === TODAY ? "today" : `on ${shortDate(b.date)}`} from ${range(b.hour, bHours(b)).replace(" – ", " to ")}.</p>
     <div class="sumbox">
       <div><span>Room</span><b>${r.num} · ${esc(r.name)}</b></div>
       <div><span>Date</span><b>${shortDate(b.date)}</b></div>
-      <div><span>Time</span><b>${range(b.hour)}</b></div>
+      <div><span>Time</span><b>${range(b.hour, bHours(b))}</b></div>
       <div><span>Star ID</span><b>${esc(b.star)}</b></div>
     </div>
   </div>
@@ -624,7 +635,7 @@ profile(){
     <div class="me"><span class="avatar">${ic("user")}</span><div><h1 class="h2">Your bookings</h1><p class="muted small">${list.length ? plural(list.length,"upcoming booking","upcoming bookings") : "Nothing booked yet"}</p></div></div>
     ${list.length ? `<div class="list">${list.map(b => { const r = room(b.roomId); const asking = S.cancelAsk === b.id; return `
       <div class="bk"><div class="bk-top"><div class="tile t-${r.tone}" aria-hidden="true"><small>ROOM</small><b>${r.num}</b></div>
-        <div class="info" style="padding-right:0"><span class="nm">Room ${r.num} · ${esc(r.name)}</span><span class="where">${ic("cal")}${shortDate(b.date)} · ${range(b.hour)}</span></div></div>
+        <div class="info" style="padding-right:0"><span class="nm">Room ${r.num} · ${esc(r.name)}</span><span class="where">${ic("cal")}${shortDate(b.date)} · ${range(b.hour, bHours(b))}</span></div></div>
         <div class="bk-actions">${asking ?
           `<span class="q">Cancel this booking?</span><button class="sbtn" data-a="cancel-no">Keep it</button><button class="sbtn danger" data-a="cancel-yes" data-id="${b.id}">Yes, cancel</button>` :
           `<button class="sbtn" data-a="open" data-id="${r.id}">View room</button><button class="sbtn" data-a="cancel-ask" data-id="${b.id}">Cancel booking</button>`}</div></div>`; }).join("")}</div>` :
@@ -663,7 +674,7 @@ document.addEventListener("click", e => {
   switch (a){
     case "back": back(); break;
     case "tab": tab(el.dataset.t); break;
-    case "go": if (el.dataset.to === "avail"){ S.day = 0; S.slot = null; } if (el.dataset.to === "booking"){ S.starErr = ""; } go(el.dataset.to); break;
+    case "go": if (el.dataset.to === "avail"){ S.day = 0; S.slot = null; S.dur = 1; } if (el.dataset.to === "booking"){ S.starErr = ""; } go(el.dataset.to); break;
     case "open": S.room = id; go("details"); break;
     case "save": {
       const had = S.saved.has(id); had ? S.saved.delete(id) : S.saved.add(id); persist(); render(true);
@@ -689,8 +700,12 @@ document.addEventListener("click", e => {
       const prev = S.stack[S.stack.length - 2];
       if (prev === "results"){ back(); } else { S.stack[S.stack.length - 1] = "results"; S.dir = "fwd"; render(); }
       break; }
-    case "day": S.day = Number(el.dataset.i); S.slot = null; render(true); break;
-    case "slot": { const h = Number(el.dataset.h); S.slot = S.slot === h ? null : h; render(true); break; }
+    case "day": S.day = Number(el.dataset.i); S.slot = null; S.dur = 1; render(true); break;
+    case "slot": {
+      const h = Number(el.dataset.h);
+      if (S.slot === h){ S.slot = null; } else { S.slot = h; S.dur = Math.min(S.dur, maxDur(room(S.room), key(DAYS[S.day]), h)); }
+      render(true); break; }
+    case "dur": S.dur = Number(el.dataset.n); render(true); break;
     case "cancel-ask": S.cancelAsk = id; render(true); break;
     case "cancel-no": S.cancelAsk = null; render(true); break;
     case "cancel-yes": S.bookings = S.bookings.filter(b => b.id !== id); S.cancelAsk = null; persist(); render(true); toast("Booking cancelled"); break;
@@ -720,9 +735,9 @@ document.addEventListener("submit", e => {
       render(true); document.getElementById("star").focus(); return;
     }
     const k = key(DAYS[S.day]);
-    if (slotState(room(S.room), k, S.slot) !== "open"){ toast("That time was just taken. Pick another."); back(); return; }
-    const b = {id:"b" + Date.now(), roomId:S.room, date:k, hour:S.slot, star:id};
-    S.bookings.push(b); S.last = b; S.slot = null; S.star = id; persist();
+    if (maxDur(room(S.room), k, S.slot) < S.dur){ toast("That time was just taken. Pick another."); back(); return; }
+    const b = {id:"b" + Date.now(), roomId:S.room, date:k, hour:S.slot, hours:S.dur, star:id};
+    S.bookings.push(b); S.last = b; S.slot = null; S.dur = 1; S.star = id; persist();
     S.stack = ["home","confirm"]; S.dir = "fwd"; render();
   }
 });
