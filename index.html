@@ -375,7 +375,17 @@ const SIZES = ["Solo","2–4","5–8","9+"];
 const NOISES = [["Silent","volx"],["Quiet","vol1"],["Lively","vol2"]];
 const AMENS = [["Whiteboard","board"],["Outlets","plug"],["Big screen","screen"],["Projector","proj"],["Video call","video"],["Natural light","sun"]];
 const HOURS = [8,9,10,11,12,13,14,15,16,17];
-const NOW_H = Math.min(17, Math.max(8, new Date().getHours()));
+//const NOW_H = Math.min(17, Math.max(8, new Date().getHours()));
+
+const NOW_H = Math.min(17, Math.max(8,
+  Number(new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Chicago",
+    hour: "numeric",
+    hourCycle: "h23"
+  }).format(new Date()))
+));
+
+
 const DOW = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
 const DOW_LONG = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
 const MON = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
@@ -438,7 +448,21 @@ const results = () => ROOMS.filter(matches).sort((a,b) => rank[nowState(a)] - ra
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 // ---- shared pieces ----
-const statusbar = () => `<div class="statusbar" aria-hidden="true"><span>9:41</span><span>${ic("wifi")}<span class="batt"></span></span></div>`;
+//const statusbar = () => `<div class="statusbar" aria-hidden="true"><span>9:41</span><span>${ic("wifi")}<span class="batt"></span></span></div>`;
+const statusbar = () => {
+  const time = new Date().toLocaleTimeString("en-US", {
+    timeZone: "America/Chicago",
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true
+  });
+
+  return `<div class="statusbar" aria-hidden="true">
+    <span>${time}</span>
+    <span>${ic("wifi")}<span class="batt"></span></span>
+  </div>`;
+};
+
 const topbar = (title, right="") => `<header class="topbar"><button class="iconbtn" data-a="back" aria-label="Back">${ic("chev-l")}</button><h1>${title}</h1>${right}</header>`;
 function card(r){
   const st = nowState(r), sv = S.saved.has(r.id);
